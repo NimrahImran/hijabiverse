@@ -3,7 +3,7 @@
 Serverless FastAPI app (Vercel). Stateless by design: the demo wallet balance lives in a
 signed token kept by the browser, so prices and balances can't be edited on the client.
 """
-import base64, hashlib, hmac, json, os, re, secrets, time, urllib.request
+import base64, hashlib, hmac, json, os, re, secrets, time, urllib.error, urllib.request
 from datetime import datetime, timezone
 from typing import List, Optional
 
@@ -246,14 +246,28 @@ def contact(req: ContactRequest):
     if not inbox:
         raise HTTPException(503, "The contact form is being set up. Please try again later.")
     payload = json.dumps({"name": req.name, "email": req.email, "message": req.message,
-                          "_subject": "New message from Hijabiverse", "_template": "table"}).encode()
-    r = urllib.request.Request(f"https://formsubmit.co/ajax/{inbox}", data=payload,
-                               headers={"Content-Type": "application/json", "Accept": "application/json"})
+                          "_subject": "New message from Hijabiverse", "_template": "table",
+                          "_captcha": "false"}).encode()
+    site = os.environ.get("SITE_URL", "https://hijabiverse.vercel.app")
+    r = urllib.request.Request(f"https://formsubmit.co/ajax/{inbox}", data=payload, method="POST", headers={
+        "Content-Type": "application/json", "Accept": "application/json",
+        "Origin": site, "Referer": site + "/",
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"})
     try:
-        with urllib.request.urlopen(r, timeout=10) as resp:
-            ok = resp.status == 200
-    except Exception:
-        ok = False
+        with urllib.request.urlopen(r, timeout=12) as resp:
+            body = json.loads(resp.read().decode() or "{}")
+    except urllib.error.HTTPError as e:
+        print(f"[contact] FormSubmit HTTP {e.code}: {e.read()[:300]!r}")
+        raise HTTPException(502, "Could not send your message right now. Please try again.")
+    except Exception as e:
+        print(f"[contact] FormSubmit error: {e!r}")
+        raise HTTPException(502, "Could not send your message right now. Please try again.")
+    ok = str(body.get("success", "")).lower() == "true"
     if not ok:
+        msg = str(body.get("message", ""))
+        print(f"[contact] FormSubmit replied: {msg[:300]}")
+        if "activat" in msg.lower():
+            # First message ever: FormSubmit sends an activation email to the store inbox.
+            return {"status": "pending_activation"}
         raise HTTPException(502, "Could not send your message right now. Please try again.")
     return {"status": "sent"}

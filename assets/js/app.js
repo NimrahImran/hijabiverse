@@ -453,7 +453,7 @@
       if (Object.keys(errs).length) return;
       const btn = $("#ctBtn"), out = $("#ctOut"); btn.disabled = true; btn.textContent = "Sending…";
       try { await api("/contact", { method: "POST", body: JSON.stringify({ name: n, email: em, message: m }) });
-        out.className = "alert show"; out.style.cssText = "background:#E8F5F0;color:#0B4A42;border:1px solid #BFE3D6"; out.textContent = "Thank you! Your message has been sent. We'll reply soon."; $("#ctForm").reset(); }
+        out.className = "alert show"; out.style.cssText = "background:#E8F5F0;color:#0B4A42;border:1px solid #BFE3D6"; out.textContent = "Thank you! Your message has been received. We'll reply to you by email soon."; $("#ctForm").reset(); }
       catch (ex) { out.className = "alert bad show"; out.textContent = ex.message; }
       btn.disabled = false; btn.textContent = "Send message";
     };
