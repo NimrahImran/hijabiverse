@@ -253,15 +253,20 @@ def contact(req: ContactRequest):
         "Content-Type": "application/json", "Accept": "application/json",
         "Origin": site, "Referer": site + "/",
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"})
-    try:
-        with urllib.request.urlopen(r, timeout=12) as resp:
-            body = json.loads(resp.read().decode() or "{}")
-    except urllib.error.HTTPError as e:
-        print(f"[contact] FormSubmit HTTP {e.code}: {e.read()[:300]!r}")
-        raise HTTPException(502, "Could not send your message right now. Please try again.")
-    except Exception as e:
-        print(f"[contact] FormSubmit error: {e!r}")
-        raise HTTPException(502, "Could not send your message right now. Please try again.")
+    body, last_err = None, None
+    for attempt in range(2):
+        try:
+            with urllib.request.urlopen(r, timeout=25) as resp:
+                body = json.loads(resp.read().decode() or "{}")
+            break
+        except urllib.error.HTTPError as e:
+            last_err = f"HTTP {e.code}: {e.read()[:300]!r}"
+            break
+        except Exception as e:
+            last_err = repr(e)
+    if body is None:
+        print(f"[contact] FormSubmit error: {last_err}")
+        raise HTTPException(502, "Could not send your message right now. Please try again in a minute.")
     ok = str(body.get("success", "")).lower() == "true"
     if not ok:
         msg = str(body.get("message", ""))
