@@ -52,7 +52,7 @@ Interactive documentation: **[/api/docs](https://hijabiverse.vercel.app/api/docs
 | POST | `/api/wallet` | Create a new $50,000 demo wallet |
 | POST | `/api/wallet/balance` | Verify a wallet token and read its balance |
 | POST | `/api/checkout` | Validate the cart and pay from the wallet |
-| POST | `/api/contact` | Send a message to the store |
+| GET | `/api/contact/config` | Contact form target (FormSubmit alias from an environment variable) |
 
 ### Demo payment
 

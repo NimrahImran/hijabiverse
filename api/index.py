@@ -238,41 +238,12 @@ def checkout(req: CheckoutRequest):
                  ship_to={"name": req.shipping.full_name, "city": req.shipping.city, "country": req.shipping.country},
                  estimated_delivery="5–7 business days", wallet=_wallet_out(read_wallet(token), token))
 
-@app.post("/api/contact", tags=["Contact"], summary="Send a message to the Hijabiverse team")
-def contact(req: ContactRequest):
-    if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[A-Za-z]{2,}", req.email.strip()):
-        raise HTTPException(422, "Enter a valid email address")
-    inbox = os.environ.get("CONTACT_INBOX")
-    if not inbox:
+@app.get("/api/contact/config", tags=["Contact"], summary="Where the contact form should send messages")
+def contact_config():
+    """The browser sends contact messages straight to FormSubmit (it does not accept server-to-server
+    requests). The target is a FormSubmit alias kept in an environment variable, so no inbox address
+    appears in the site's code."""
+    target = os.environ.get("FORMSUBMIT_ALIAS")  # random FormSubmit alias only, never an email address
+    if not target:
         raise HTTPException(503, "The contact form is being set up. Please try again later.")
-    payload = json.dumps({"name": req.name, "email": req.email, "message": req.message,
-                          "_subject": "New message from Hijabiverse", "_template": "table",
-                          "_captcha": "false"}).encode()
-    site = os.environ.get("SITE_URL", "https://hijabiverse.vercel.app")
-    r = urllib.request.Request(f"https://formsubmit.co/ajax/{inbox}", data=payload, method="POST", headers={
-        "Content-Type": "application/json", "Accept": "application/json",
-        "Origin": site, "Referer": site + "/",
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"})
-    body, last_err = None, None
-    for attempt in range(2):
-        try:
-            with urllib.request.urlopen(r, timeout=25) as resp:
-                body = json.loads(resp.read().decode() or "{}")
-            break
-        except urllib.error.HTTPError as e:
-            last_err = f"HTTP {e.code}: {e.read()[:300]!r}"
-            break
-        except Exception as e:
-            last_err = repr(e)
-    if body is None:
-        print(f"[contact] FormSubmit error: {last_err}")
-        raise HTTPException(502, "Could not send your message right now. Please try again in a minute.")
-    ok = str(body.get("success", "")).lower() == "true"
-    if not ok:
-        msg = str(body.get("message", ""))
-        print(f"[contact] FormSubmit replied: {msg[:300]}")
-        if "activat" in msg.lower():
-            # First message ever: FormSubmit sends an activation email to the store inbox.
-            return {"status": "pending_activation"}
-        raise HTTPException(502, "Could not send your message right now. Please try again.")
-    return {"status": "sent"}
+    return {"endpoint": f"https://formsubmit.co/ajax/{target}", "subject": "New message from Hijabiverse"}

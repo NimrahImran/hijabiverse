@@ -452,9 +452,19 @@
       $$("#ctForm .field").forEach(fl => { const id = fl.querySelector("input,textarea").id; fl.classList.toggle("bad", !!errs[id]); fl.querySelector(".msg").textContent = errs[id] || ""; });
       if (Object.keys(errs).length) return;
       const btn = $("#ctBtn"), out = $("#ctOut"); btn.disabled = true; btn.textContent = "Sending…";
-      try { await api("/contact", { method: "POST", body: JSON.stringify({ name: n, email: em, message: m }) });
-        out.className = "alert show"; out.style.cssText = "background:#E8F5F0;color:#0B4A42;border:1px solid #BFE3D6"; out.textContent = "Thank you! Your message has been received. We'll reply to you by email soon."; $("#ctForm").reset(); }
-      catch (ex) { out.className = "alert bad show"; out.textContent = ex.message; }
+      try {
+        const cfg = await api("/contact/config");
+        const ctrl = new AbortController(); const tm = setTimeout(() => ctrl.abort(), 30000);
+        const res = await fetch(cfg.endpoint, { method: "POST", signal: ctrl.signal,
+          headers: { "Content-Type": "application/json", Accept: "application/json" },
+          body: JSON.stringify({ name: n, email: em, message: m, _subject: cfg.subject, _template: "table", _captcha: "false" }) });
+        clearTimeout(tm);
+        const data = await res.json().catch(() => ({}));
+        const ok = String(data.success).toLowerCase() === "true";
+        if (!ok && !/activat/i.test(data.message || "")) throw new Error("Could not send your message right now. Please try again in a minute.");
+        out.className = "alert show"; out.style.cssText = "background:#E8F5F0;color:#0B4A42;border:1px solid #BFE3D6";
+        out.textContent = "Thank you! Your message has been received. We'll reply to you by email soon."; $("#ctForm").reset();
+      } catch (ex) { out.className = "alert bad show"; out.textContent = ex.name === "AbortError" ? "The message is taking too long. Please try again." : ex.message; }
       btn.disabled = false; btn.textContent = "Send message";
     };
   }
