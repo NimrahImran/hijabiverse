@@ -3,18 +3,20 @@
 Serverless FastAPI app (Vercel). Stateless by design: the demo wallet balance lives in a
 signed token kept by the browser, so prices and balances can't be edited on the client.
 """
-import base64, hashlib, hmac, json, os, re, secrets, time, urllib.error, urllib.request
+import base64, hashlib, hmac, json, os, re, secrets, time
 from datetime import datetime, timezone
 from typing import List, Optional
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, Header, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, field_validator
 
 try:
     from .catalog import PRODUCTS, BY_SLUG, CATEGORIES, SIZES
+    from . import inbox
 except ImportError:  # running as a plain module
     from catalog import PRODUCTS, BY_SLUG, CATEGORIES, SIZES
+    import inbox
 
 APP_VERSION = "1.0.0"
 START_BALANCE_CENTS = 50_000_00
@@ -38,11 +40,11 @@ app = FastAPI(
         {"name": "Catalogue", "description": "Browse products and categories"},
         {"name": "Wallet", "description": "Demo wallet with a signed balance"},
         {"name": "Checkout", "description": "Validate a cart and place a demo order"},
-        {"name": "Contact", "description": "Customer messages"},
+        {"name": "Contact", "description": "Customer messages and the private store inbox"},
         {"name": "System", "description": "Health and version"},
     ],
 )
-app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET", "POST"], allow_headers=["*"])
+app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET", "POST", "DELETE"], allow_headers=["*"])
 
 
 # ---------------- wallet token ----------------
@@ -146,6 +148,34 @@ class ContactRequest(BaseModel):
     name: str = Field(min_length=2, max_length=80)
     email: str = Field(max_length=120)
     message: str = Field(min_length=10, max_length=2000)
+    website: str = Field(default="", max_length=200, description="Leave empty (spam trap)")
+
+    @field_validator("name", "message")
+    @classmethod
+    def _strip(cls, v: str) -> str:
+        v = v.strip()
+        if len(v) < 2:
+            raise ValueError("This field is required.")
+        return v
+
+    @field_validator("email")
+    @classmethod
+    def _email(cls, v: str) -> str:
+        v = v.strip()
+        if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[A-Za-z]{2,}", v):
+            raise ValueError("Enter a valid email address.")
+        return v
+
+class ContactReceipt(BaseModel):
+    ok: bool
+    message_id: str
+
+class InboxMessage(BaseModel):
+    id: str
+    name: str
+    email: str
+    message: str
+    received_at: str
 
 
 def _wallet_out(data: dict, token: str) -> Wallet:
@@ -238,12 +268,37 @@ def checkout(req: CheckoutRequest):
                  ship_to={"name": req.shipping.full_name, "city": req.shipping.city, "country": req.shipping.country},
                  estimated_delivery="5–7 business days", wallet=_wallet_out(read_wallet(token), token))
 
-@app.get("/api/contact/config", tags=["Contact"], summary="Where the contact form should send messages")
-def contact_config():
-    """The browser sends contact messages straight to FormSubmit (it does not accept server-to-server
-    requests). The target is a FormSubmit alias kept in an environment variable, so no inbox address
-    appears in the site's code."""
-    target = os.environ.get("FORMSUBMIT_ALIAS")  # random FormSubmit alias only, never an email address
-    if not target:
-        raise HTTPException(503, "The contact form is being set up. Please try again later.")
-    return {"endpoint": f"https://formsubmit.co/ajax/{target}", "subject": "New message from Hijabiverse"}
+@app.post("/api/contact", tags=["Contact"], response_model=ContactReceipt, summary="Send a message to the store")
+def contact(req: ContactRequest):
+    """Saves the message in the store's private inbox. Only the store owner can read it."""
+    now = datetime.now(timezone.utc)
+    msg_id = f"{int(now.timestamp() * 1000):013d}-{secrets.token_hex(4)}"
+    if req.website:  # filled only by bots: pretend it worked, keep nothing
+        return ContactReceipt(ok=True, message_id=msg_id)
+    try:
+        inbox.save(msg_id, {"id": msg_id, "name": req.name, "email": req.email, "message": req.message.strip(),
+                            "received_at": now.isoformat(timespec="seconds")})
+    except Exception as e:
+        print("inbox save failed:", repr(e))
+        raise HTTPException(503, "Could not send your message right now. Please try again in a minute.")
+    return ContactReceipt(ok=True, message_id=msg_id)
+
+
+def _require_admin(key: Optional[str]) -> None:
+    expected = os.environ.get("ADMIN_KEY", "")
+    if not expected or not key or not hmac.compare_digest(key.strip().encode(), expected.encode()):
+        time.sleep(0.8)  # slows down password guessing
+        raise HTTPException(401, "Wrong password.")
+
+@app.get("/api/inbox", tags=["Contact"], response_model=List[InboxMessage], summary="Read the inbox (owner only)")
+def read_inbox(x_admin_key: Optional[str] = Header(default=None)):
+    """Newest messages first. Requires the `X-Admin-Key` header."""
+    _require_admin(x_admin_key)
+    return inbox.list_all()
+
+@app.delete("/api/inbox/{message_id}", tags=["Contact"], summary="Delete a message (owner only)")
+def delete_message(message_id: str, x_admin_key: Optional[str] = Header(default=None)):
+    _require_admin(x_admin_key)
+    if not inbox.valid_id(message_id) or not inbox.delete(message_id):
+        raise HTTPException(404, "Message not found.")
+    return {"ok": True}

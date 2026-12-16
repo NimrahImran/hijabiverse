@@ -443,6 +443,7 @@
           <div class="fields"><div class="field full"><label for="ct_name">Your name</label><input id="ct_name" autocomplete="name"><span class="msg"></span></div>
           <div class="field full"><label for="ct_email">Email</label><input id="ct_email" type="email" autocomplete="email"><span class="msg"></span></div>
           <div class="field full"><label for="ct_msg">Message</label><textarea id="ct_msg"></textarea><span class="msg"></span></div></div>
+          <input id="ct_web" class="hp" tabindex="-1" autocomplete="off" aria-hidden="true">
           <button class="btn btn-dark btn-block" id="ctBtn" style="margin-top:8px">Send message</button>
           <div class="alert" id="ctOut" role="status"></div></form></div></div>`;
     $("#ctForm").onsubmit = async e => {
@@ -453,20 +454,64 @@
       if (Object.keys(errs).length) return;
       const btn = $("#ctBtn"), out = $("#ctOut"); btn.disabled = true; btn.textContent = "Sending…";
       try {
-        const cfg = await api("/contact/config");
-        const ctrl = new AbortController(); const tm = setTimeout(() => ctrl.abort(), 30000);
-        const res = await fetch(cfg.endpoint, { method: "POST", signal: ctrl.signal,
-          headers: { "Content-Type": "application/json", Accept: "application/json" },
-          body: JSON.stringify({ name: n, email: em, message: m, _subject: cfg.subject, _template: "table", _captcha: "false" }) });
-        clearTimeout(tm);
-        const data = await res.json().catch(() => ({}));
-        const ok = String(data.success).toLowerCase() === "true";
-        if (!ok && !/activat/i.test(data.message || "")) throw new Error("Could not send your message right now. Please try again in a minute.");
+        await api("/contact", { method: "POST", body: JSON.stringify({ name: n, email: em, message: m, website: $("#ct_web").value }) });
         out.className = "alert show"; out.style.cssText = "background:#E8F5F0;color:#0B4A42;border:1px solid #BFE3D6";
         out.textContent = "Thank you! Your message has been received. We'll reply to you by email soon."; $("#ctForm").reset();
-      } catch (ex) { out.className = "alert bad show"; out.textContent = ex.name === "AbortError" ? "The message is taking too long. Please try again." : ex.message; }
+      } catch (ex) { out.className = "alert bad show"; out.style.cssText = ""; out.textContent = ex.message; }
       btn.disabled = false; btn.textContent = "Send message";
     };
+  }
+
+  /* ---------------- private inbox (store owner only) ---------------- */
+  const KEY = "hv_admin";
+  function viewInbox() {
+    document.title = "Inbox — Hijabiverse";
+    let key = ""; try { key = sessionStorage.getItem(KEY) || ""; } catch { /* storage unavailable */ }
+    if (!key) return inboxLogin();
+    inboxList(key);
+  }
+  function inboxLogin(err = "") {
+    main.innerHTML = `<section class="page-hero glass"><div class="wrap"><div class="eyebrow" style="color:var(--mint)">Store owner</div><h1>Inbox</h1></div></section>
+      <div class="content" style="max-width:440px"><form class="panel" id="inForm" novalidate>
+        <div class="field full"><label for="in_key">Password</label><input id="in_key" type="password" autocomplete="current-password"></div>
+        <button class="btn btn-dark btn-block" id="inBtn" style="margin-top:8px">Open inbox</button>
+        <div class="alert bad${err ? " show" : ""}" id="inOut" role="status">${esc(err)}</div></form></div>`;
+    $("#in_key").focus();
+    $("#inForm").onsubmit = e => {
+      e.preventDefault(); const k = $("#in_key").value.trim(); if (!k) return;
+      try { sessionStorage.setItem(KEY, k); } catch { /* storage unavailable */ }
+      inboxList(k);
+    };
+  }
+  async function inboxList(key) {
+    main.innerHTML = `<section class="page-hero glass"><div class="wrap"><div class="eyebrow" style="color:var(--mint)">Store owner</div><h1>Inbox</h1></div></section>
+      <div class="content" style="max-width:860px"><div class="inbox-bar"><span id="inCount">Loading messages…</span>
+        <span><button class="btn btn-line btn-sm" id="inRefresh">Refresh</button> <button class="btn btn-line btn-sm" id="inOutBtn">Log out</button></span></div>
+        <div id="inList"></div></div>`;
+    $("#inRefresh").onclick = () => inboxList(key);
+    $("#inOutBtn").onclick = () => { try { sessionStorage.removeItem(KEY); } catch { /* ignore */ } inboxLogin(); };
+    let items;
+    try { items = await api("/inbox", { headers: { "X-Admin-Key": key } }); }
+    catch (e) {
+      if (e.status === 401) { try { sessionStorage.removeItem(KEY); } catch { /* ignore */ } return inboxLogin("Wrong password. Please try again."); }
+      $("#inCount").textContent = e.message; return;
+    }
+    $("#inCount").textContent = items.length ? `${items.length} message${items.length > 1 ? "s" : ""}` : "No messages yet";
+    $("#inList").innerHTML = items.map(m => {
+      const when = new Date(m.received_at).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+      const mail = `mailto:${encodeURIComponent(m.email)}?subject=${encodeURIComponent("Re: Your message to Hijabiverse")}&body=${encodeURIComponent(`Hi ${m.name},\n\n\n\n— Hijabiverse\n\n> ${m.message.replace(/\n/g, "\n> ")}`)}`;
+      return `<article class="panel msg-card" data-id="${esc(m.id)}"><div class="msg-head"><div><div class="msg-name">${esc(m.name)}</div>
+          <a class="msg-mail" href="${mail}">${esc(m.email)}</a></div><time>${esc(when)}</time></div>
+        <p class="msg-text">${esc(m.message)}</p>
+        <div class="msg-actions"><a class="btn btn-dark btn-sm" href="${mail}">Reply</a><button class="btn btn-line btn-sm" data-del>Delete</button></div></article>`;
+    }).join("");
+    $$("#inList [data-del]").forEach(b => b.onclick = async () => {
+      const card = b.closest(".msg-card"); if (!confirm("Delete this message?")) return;
+      b.disabled = true;
+      try { await api("/inbox/" + card.dataset.id, { method: "DELETE", headers: { "X-Admin-Key": key } }); card.remove();
+        const left = $$("#inList .msg-card").length; $("#inCount").textContent = left ? `${left} message${left > 1 ? "s" : ""}` : "No messages yet"; }
+      catch (e) { b.disabled = false; toast(esc(e.message)); }
+    });
   }
   function viewNotFound() {
     main.innerHTML = `<div class="content" style="text-align:center"><img src="/assets/brand/symbol-deep.png" alt="" style="width:80px;margin:0 auto 16px"><h1 class="serif" style="font-weight:500;font-size:44px;margin:0">Page not found</h1><p>The page you're looking for has moved or doesn't exist.</p><a class="btn btn-dark" href="#/">Back to home</a></div>`;
@@ -493,6 +538,7 @@
       else if (parts[0] === "orders") viewOrders();
       else if (parts[0] === "page") viewPage(parts[1]);
       else if (parts[0] === "contact") viewContact();
+      else if (parts[0] === "inbox") viewInbox();
       else viewNotFound();
     } catch (e) { console.error(e); viewError(); }
     window.scrollTo(0, 0);

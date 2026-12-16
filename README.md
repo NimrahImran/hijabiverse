@@ -20,7 +20,7 @@
 - **$50,000 demo wallet** with prices in USD. The balance lives in an **HMAC-signed token**, so it can't be edited in the browser.
 - **Server-side checkout**: prices, sizes, quantities, shipping details and the demo card are all validated by the API. Real card numbers are refused.
 - Order receipts, order history, wallet reset, search, category filters and sorting.
-- Shipping, return and exchange, refund, payment and privacy pages, plus a contact form.
+- Shipping, return and exchange, refund, payment and privacy pages, plus a contact form whose messages land in a private, password-protected store inbox.
 - Teal glass and gold theme, fully responsive, keyboard accessible and respects reduced motion.
 
 | Product page | Shopping bag |
@@ -52,7 +52,9 @@ Interactive documentation: **[/api/docs](https://hijabiverse.vercel.app/api/docs
 | POST | `/api/wallet` | Create a new $50,000 demo wallet |
 | POST | `/api/wallet/balance` | Verify a wallet token and read its balance |
 | POST | `/api/checkout` | Validate the cart and pay from the wallet |
-| GET | `/api/contact/config` | Contact form target (FormSubmit alias from an environment variable) |
+| POST | `/api/contact` | Send a message (saved to a private Vercel Blob inbox) |
+| GET | `/api/inbox` | Read messages, newest first (owner only, `X-Admin-Key` header) |
+| DELETE | `/api/inbox/{id}` | Delete a message (owner only) |
 
 ### Demo payment
 
@@ -77,6 +79,7 @@ python -m pytest -q tests     # API tests
 │   └── brand/            # logo, symbol, icons
 ├── api/
 │   ├── index.py          # FastAPI app (wallet, checkout, contact)
+│   ├── inbox.py          # Private message inbox (Vercel Blob)
 │   └── catalog.py        # product catalogue
 ├── tests/test_api.py
 └── vercel.json

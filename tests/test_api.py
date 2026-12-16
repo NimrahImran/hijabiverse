@@ -78,3 +78,24 @@ def test_validation_errors():
     r = c.post("/api/checkout", json={"wallet_token": w["token"], "card": dict(CARD, expiry="01/20"), "shipping": SHIP,
                                       "items": [{"slug": "teal-kimono-set", "size": "S", "quantity": 1}]})
     assert r.status_code == 422
+
+
+def test_contact_inbox(monkeypatch):
+    monkeypatch.setenv("ADMIN_KEY", "test-key-123")
+    monkeypatch.delenv("BLOB_READ_WRITE_TOKEN", raising=False)
+    msg = {"name": "Sara Ali", "email": "sara@example.com", "message": "Do you ship to Dubai?"}
+    r = c.post("/api/contact", json=msg); assert r.status_code == 200
+    mid = r.json()["message_id"]
+    assert c.post("/api/contact", json={**msg, "email": "bad"}).status_code == 422
+    assert c.post("/api/contact", json={**msg, "message": "hi"}).status_code == 422
+    # spam trap: accepted but not stored
+    c.post("/api/contact", json={**msg, "website": "http://spam"})
+    assert c.get("/api/inbox").status_code == 401
+    assert c.get("/api/inbox", headers={"X-Admin-Key": "wrong"}).status_code == 401
+    items = c.get("/api/inbox", headers={"X-Admin-Key": "test-key-123"}).json()
+    assert [m["id"] for m in items].count(mid) == 1 and len(items) == 1
+    assert items[0]["email"] == "sara@example.com"
+    assert c.delete(f"/api/inbox/{mid}").status_code == 401
+    assert c.delete(f"/api/inbox/{mid}", headers={"X-Admin-Key": "test-key-123"}).status_code == 200
+    assert c.get("/api/inbox", headers={"X-Admin-Key": "test-key-123"}).json() == []
+    assert c.delete("/api/inbox/../x", headers={"X-Admin-Key": "test-key-123"}).status_code == 404

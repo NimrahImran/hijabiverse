@@ -353,3 +353,17 @@ table.sizes-t th,table.sizes-t td{border-bottom:1px solid var(--line);padding:7p
   .orb{display:none}
 }
 @media (prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
+
+/* contact spam trap + private inbox */
+.hp{position:absolute!important;left:-9999px;width:1px;height:1px;opacity:0}
+.btn-sm{height:40px;padding:0 18px;font-size:14px}
+.inbox-bar{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:18px;color:var(--muted)}
+.inbox-bar .btn-line{color:var(--teal)}
+.msg-card{margin-bottom:14px}
+.msg-head{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;flex-wrap:wrap}
+.msg-name{font-weight:500;font-size:17px;color:var(--ink)}
+.msg-mail{color:var(--teal);font-size:14px;word-break:break-all}
+.msg-head time{color:var(--muted);font-size:13px;white-space:nowrap}
+.msg-text{white-space:pre-wrap;word-break:break-word;margin:12px 0 14px}
+.msg-actions{display:flex;gap:10px}
+.msg-actions .btn-line{color:var(--danger)}
