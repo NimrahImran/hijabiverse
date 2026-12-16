@@ -66,9 +66,19 @@
     if (ex) ex.qty = Math.min(5, ex.qty + qty); else cart.push({ slug, size, qty });
     saveCart();
   }
-  function renderCart() {
+  // Drop bag lines whose product no longer exists, so the badge always matches what the bag shows.
+  function cleanCart() {
+    if (!products.length) return;
+    const kept = cart.filter(l => bySlug[l.slug] && l.qty > 0);
+    if (kept.length !== cart.length) { cart = kept; saveCart(); }
+  }
+  async function renderCart() {
     const box = $("#cartItems"), foot = $("#cartFoot");
-    cart = cart.filter(l => bySlug[l.slug]);
+    if (!products.length) {
+      box.innerHTML = `<p style="text-align:center;color:var(--muted);padding:40px 0">Loading your bag…</p>`; foot.innerHTML = "";
+      try { await loadProducts(); } catch { box.innerHTML = `<p style="text-align:center;color:var(--muted);padding:40px 0">Couldn't load your bag. Please check your connection.</p>`; return; }
+    }
+    cleanCart();
     if (!cart.length) {
       box.innerHTML = `<div class="cart-empty"><img src="/assets/brand/symbol-deep.png" alt=""><p class="serif" style="font-size:24px;color:var(--ink);margin:0">Your bag is empty</p><p>Find a look you love and it will wait here.</p><a class="btn btn-dark" href="#/shop" data-close>Shop the collection</a></div>`;
       foot.innerHTML = ""; return;
@@ -294,7 +304,7 @@
 
   async function viewCheckout() {
     await loadProducts();
-    cart = cart.filter(l => bySlug[l.slug]);
+    cleanCart();
     if (!cart.length) {
       main.innerHTML = `<div class="content" style="text-align:center"><img src="/assets/brand/symbol-deep.png" alt="" style="width:80px;margin:0 auto 16px"><h1 class="serif" style="font-weight:500;font-size:44px;margin:0">Your bag is empty</h1><p>Add a set to your bag to check out.</p><a class="btn btn-dark" href="#/shop">Shop the collection</a></div>`;
       return;
@@ -550,5 +560,6 @@
     paintCount(); paintWallet();
     try { await ensureWallet(); } catch (e) { console.error(e); }
     route();
+    loadProducts().then(cleanCart).catch(() => { /* shown when the bag is opened */ });
   })();
 })();
