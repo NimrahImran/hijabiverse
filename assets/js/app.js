@@ -466,7 +466,7 @@
   const KEY = "hv_admin";
   function viewInbox() {
     document.title = "Inbox — Hijabiverse";
-    let key = ""; try { key = sessionStorage.getItem(KEY) || ""; } catch { /* storage unavailable */ }
+    let key = ""; try { key = localStorage.getItem(KEY) || ""; } catch { /* storage unavailable */ }
     if (!key) return inboxLogin();
     inboxList(key);
   }
@@ -479,7 +479,7 @@
     $("#in_key").focus();
     $("#inForm").onsubmit = e => {
       e.preventDefault(); const k = $("#in_key").value.trim(); if (!k) return;
-      try { sessionStorage.setItem(KEY, k); } catch { /* storage unavailable */ }
+      try { localStorage.setItem(KEY, k); } catch { /* storage unavailable */ }
       inboxList(k);
     };
   }
@@ -489,11 +489,11 @@
         <span><button class="btn btn-line btn-sm" id="inRefresh">Refresh</button> <button class="btn btn-line btn-sm" id="inOutBtn">Log out</button></span></div>
         <div id="inList"></div></div>`;
     $("#inRefresh").onclick = () => inboxList(key);
-    $("#inOutBtn").onclick = () => { try { sessionStorage.removeItem(KEY); } catch { /* ignore */ } inboxLogin(); };
+    $("#inOutBtn").onclick = () => { try { localStorage.removeItem(KEY); } catch { /* ignore */ } inboxLogin(); };
     let items;
     try { items = await api("/inbox", { headers: { "X-Admin-Key": key } }); }
     catch (e) {
-      if (e.status === 401) { try { sessionStorage.removeItem(KEY); } catch { /* ignore */ } return inboxLogin("Wrong password. Please try again."); }
+      if (e.status === 401) { try { localStorage.removeItem(KEY); } catch { /* ignore */ } return inboxLogin("Wrong password. Please try again."); }
       $("#inCount").textContent = e.message; return;
     }
     $("#inCount").textContent = items.length ? `${items.length} message${items.length > 1 ? "s" : ""}` : "No messages yet";
